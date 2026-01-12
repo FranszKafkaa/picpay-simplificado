@@ -1,4 +1,4 @@
-# PicPay Simplificado
+# PicPay Simplificado - Api de transferências
 
 API REST simples para simular o fluxo de **transferência entre usuários** (comum/lojista), com:
 - validação de saldo
@@ -9,18 +9,18 @@ API REST simples para simular o fluxo de **transferência entre usuários** (com
 
 ---
 
-## Stack
+## Tecnologias Utilizadas
 
 - Laravel
 - MySQL 
 - Nginx 
 - PHP-FPM 
-- Redis para filas
+- Redis
 - Pest
 
 ## Como rodar 
 
-### instalar as dependencias
+### Instalar as dependências
 
 ```bash
 docker run --rm \
@@ -65,13 +65,13 @@ docker run --rm \
 ```
 
 ### Validacoes
-- payer e payee devem existir 
+- payer e payee devem existir no banco de dados 
 
 - payer != payee
 
 - value > 0 
 
-- lojista não pode reralizar transferencia 
+- lojista não pode reralizar transferências 
 
 - saldo do payer deve ser suficiente 
 
@@ -101,11 +101,11 @@ docker run --rm \
 
  - 500: erro inesperado
 
-## GET /transfers/{id}
+## GET /transfer/{id}
  - endpoint para buscar a transferencia pelo id
 
  ### Regra
-  - o id deve existir
+  - o id deve ser valido no banco de dados
 
 ### Resposta
 ```json
@@ -119,13 +119,13 @@ docker run --rm \
 }
 ```
 
-## GET /transfers/{id}/notification
- - endpoint para buscar a notificacao da transferencia
+## GET /transfer/{id}/notification
+ - endpoint para buscar a notificacao da transferência
 
  ### Regra
-  - o id da transferencia deve existir
+  - o id da transferência deve existir
 
-### Resposta
+### Resposta 200
 ```json
 {
   "data": {
@@ -139,4 +139,32 @@ docker run --rm \
     "status": "Enviado"
   }
 }
+```
+
+### Resposta
+```json
+  "message": "No query results for model [App\\Models\\Transfer] 344"
+```
+
+## GET /user/{id}
+ - endpoint para buscar o usuário
+
+ ### Regra
+  - o id do usuário deve existir
+
+### Resposta 200
+```json
+{
+  "data": {
+    "name": "Marcelo Janke",
+    "email": "marcelojanke@socorro.meu.deus",
+    "type": "Usuario",
+    "wallet_balance": "82.00"
+  }
+}
+```
+
+### Resposta 404
+```json
+  "message": "No query results for model [App\\Models\\User] 4"
 ```

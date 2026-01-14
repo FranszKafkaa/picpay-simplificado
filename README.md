@@ -1,58 +1,116 @@
-# PicPay Simplificado - Api de transferências
+# PicPay Simplificado — API de Transferências
 
-API REST simples para simular o fluxo de **transferência entre usuários** (comum/lojista), com:
-- validação de saldo
-- bloqueio de lojista como pagador
-- consulta a **autorizador externo** antes de efetivar
-- transação + lock no banco (evita saldo negativo em concorrência)
-- disparo de **job de notificação** (fila), com tentativas (`attempts`) e status
+API REST para simulação de transferências entre usuários comuns e lojistas, aplicando regras de negócio essenciais (saldo, perfil do pagador e autorização externa) com segurança transacional e entrega assíncrona de notificações via fila.
 
----
+## Visão Geral
+
+Este projeto simula um fluxo real de transferências: um usuário comum (pagador) transfere um valor para outro usuário (recebedor). Lojistas **podem receber**, mas **não podem pagar**. Antes de concluir a transferência, o sistema consulta um autorizador externo. Para evitar inconsistências (ex.: saldo negativo por concorrência), a operação usa transação e bloqueio no banco.
+
+### Funcionalidades
+
+- Valida saldo antes de permitir a transferência;
+- Bloqueia lojista como pagador;
+- Consulta autorizador externo antes de efetivar;
+- Executa transação + _lock_ no banco (evita saldo negativo sob concorrência);
+- Dispara _job_ de notificação em fila, com tentativas (_attempts_) e controle de status.
 
 ## Tecnologias Utilizadas
 
-- Laravel
-- MySQL 
-- Nginx 
-- PHP-FPM 
-- Redis
-- Pest
+- [Laravel](https://laravel.com/docs) — Framework PHP para API REST e regras de negócio.
+- [MySQL](https://dev.mysql.com/doc/) — Banco de dados relacional para persistência de usuários, transferências e notificações.
+- [Nginx](https://nginx.org/en/docs/) — Servidor web/reverso para servir a aplicação e encaminhar para o PHP-FPM.
+- [PHP-FPM](https://www.php.net/manual/en/install.fpm.php) — Processador de requisições PHP.
+- [Redis](https://redis.io/docs/latest/) — Backend de fila para processamento assíncrono de _jobs_.
+- [Pest](https://pestphp.com/docs/installation) — Framework de testes automatizados.
 
-## Como rodar 
+## Como rodar
 
-### Instalar as dependências
+### Pré-requisitos
+
+1. [Docker](https://docs.docker.com/get-docker/) e [Docker Compose](https://docs.docker.com/compose/) instalados.
+2. Linux/macOS (ou WSL2 no Windows).
+3. Portas livres no host (ex.: 80/8080 conforme seu `docker-compose`).
+
+### Instalação
+
+1. Instale as dependências / crie o projeto Laravel (exemplo usando imagem do Composer):
 
 ```bash
-docker run --rm \
-    -u "$(id -u):$(id -g)" \
-    -v "$(pwd):/app" \
-    -w /app \
-    laravelsail/php84-composer:latest \
-    bash -c "composer global require laravel/installer && /tmp/composer/vendor/bin/laravel new your-project-name"
-
+docker run --rm   -u "$(id -u):$(id -g)"   -v "$(pwd):/app"   -w /app   laravelsail/php84-composer:latest   bash -c "composer global require laravel/installer && /tmp/composer/vendor/bin/laravel new your-project-name"
 ```
 
-### Subir containers
+> Observação: se você já tem o repositório pronto, basta pular a criação do projeto e executar `composer install` via Sail.
+
+### Subindo o ambiente
+
+2. Suba os containers:
+
 ```bash
 ./vendor/bin/sail up -d --build
 ```
 
-### Rodar migrations e popular o banco de dados
+3. Rode as migrações e popularize o banco de dados (_seed_):
+
 ```bash
 ./vendor/bin/sail artisan migrate --seed
 ```
-### Consumir a fila de jobs
+
+4. Consuma a fila de _jobs_:
+
 ```bash
 ./vendor/bin/sail artisan queue:work
 ```
 
-### rodar os testes
+### Executando testes
+
+5. Rode os testes:
+
 ```bash
 ./vendor/bin/sail pest
 ```
 
+## Endpoints Disponíveis
+
+> Padrão: todos os endpoints abaixo assumem base `/api`.
+
+- `POST /api/transfers` — Criar transferência
+- `GET /api/transfers/{id}` — Buscar transferência por ID
+- `GET /api/transfers/{id}/notification` — Buscar notificação da transferência
+- `GET /api/users/{id}` — Buscar usuário por ID
+
+## Definições de tipos
+
+### User.type
+
+- `Usuario` — Usuário comum (pode pagar e receber).
+- `Lojista` — Lojista (pode receber, **não pode pagar**).
+
+### Transfer.status (valores sugeridos)
+
+> Ajuste aos valores reais do seu Enum/coluna no banco.
+
+- `Completa` — Transferência concluída.
+- `Pendente` — Transferência criada, aguardando autorização/processamento.
+- `Falhou` — Transferência não concluída por erro (autorização, saldo, etc.).
+
+### Notification.status (valores sugeridos)
+
+- `Pendente` — Notificação ainda não enviada.
+- `Enviado` — Notificação enviada com sucesso.
+- `Falhou` — Todas as tentativas falharam (ex.: após N _attempts_).
+
+---
+
 # Endpoint principal: Transferência
-## POST /api/transfer
+
+## Método
+`POST`
+
+## URL
+`/api/transfers`
+
+## Descrição
+Cria uma transferência entre dois usuários. Valida regras de negócio (saldo, perfil do pagador e autorização externa) e executa a operação com transação e bloqueio para evitar saldo negativo por concorrência.
 
 ### Request
 
@@ -64,23 +122,18 @@ docker run --rm \
 }
 ```
 
-### Validacoes
-- payer e payee devem existir no banco de dados 
+### Validações
 
-- payer != payee
+- `payer` e `payee` devem existir no banco de dados;
+- `payer` deve ser diferente de `payee`;
+- `value` deve ser maior que zero;
+- Lojista **não pode realizar transferências** como pagador;
+- Saldo do `payer` deve ser suficiente;
+- Antes de efetivar, chama autorizador externo (GET).
 
-- value > 0 
+### Respostas possíveis
 
-- lojista não pode reralizar transferências 
-
-- saldo do payer deve ser suficiente 
-
-- antes de efetivar, chama autorizador externo (GET) 
-
-
-### Resposta (sucesso)
-
-### 201 Created
+#### 201 Created (sucesso)
 
 ```json
 {
@@ -93,21 +146,53 @@ docker run --rm \
 }
 ```
 
-### Erros comuns
+#### 422 Unprocessable Entity
+Payload inválido e/ou saldo insuficiente.
 
- - 422 Unprocessable Entity: payload inválido / saldo insuficiente
+> Exemplo (formato comum do Laravel):
 
- - 403 Forbidden: lojista tentando pagar / não autorizado
+```json
+{
+  "message": "The given data was invalid.",
+  "errors": {
+    "value": ["O valor deve ser maior que zero."]
+  }
+}
+```
 
- - 500: erro inesperado
+#### 403 Forbidden
+Lojista tentando pagar **ou** transação não autorizada pelo autorizador externo.
 
-## GET /transfer/{id}
- - endpoint para buscar a transferencia pelo id
+```json
+{
+  "message": "Transação não autorizada."
+}
+```
 
- ### Regra
-  - o id deve ser valido no banco de dados
+#### 500 Internal Server Error
+Erro inesperado.
 
-### Resposta
+---
+
+# Buscar transferência por ID
+
+## Método
+`GET`
+
+## URL
+`/api/transfers/{id}`
+
+## Descrição
+Busca uma transferência pelo ID.
+
+### Regras
+
+- O `id` deve existir no banco de dados.
+
+### Respostas possíveis
+
+#### 200 OK
+
 ```json
 {
   "data": {
@@ -119,13 +204,36 @@ docker run --rm \
 }
 ```
 
-## GET /transfer/{id}/notification
- - endpoint para buscar a notificacao da transferência
+#### 404 Not Found
+Quando o `id` não existe.
 
- ### Regra
-  - o id da transferência deve existir
+```json
+{
+  "message": "No query results for model [App\\Models\\Transfer] 344"
+}
+```
 
-### Resposta 200
+---
+
+# Buscar notificação da transferência
+
+## Método
+`GET`
+
+## URL
+`/api/transfers/{id}/notification`
+
+## Descrição
+Retorna o status da notificação associada à transferência, incluindo quantidade de tentativas.
+
+### Regras
+
+- O `id` da transferência deve existir.
+
+### Respostas possíveis
+
+#### 200 OK
+
 ```json
 {
   "data": {
@@ -141,18 +249,39 @@ docker run --rm \
 }
 ```
 
-### Resposta
+#### 404 Not Found
+Quando o `id` da transferência não existe.
+
 ```json
+{
   "message": "No query results for model [App\\Models\\Transfer] 344"
+}
 ```
 
-## GET /user/{id}
- - endpoint para buscar o usuário
+#### 422 Unprocessable Entity (opcional)
+Caso exista transferência mas não exista notificação relacionada (depende da sua regra/implementação).
 
- ### Regra
-  - o id do usuário deve existir
+---
 
-### Resposta 200
+# Buscar usuário
+
+## Método
+`GET`
+
+## URL
+`/api/users/{id}`
+
+## Descrição
+Busca um usuário pelo ID.
+
+### Regras
+
+- O `id` do usuário deve existir.
+
+### Respostas possíveis
+
+#### 200 OK
+
 ```json
 {
   "data": {
@@ -164,7 +293,10 @@ docker run --rm \
 }
 ```
 
-### Resposta 404
+#### 404 Not Found
+
 ```json
+{
   "message": "No query results for model [App\\Models\\User] 4"
+}
 ```

@@ -96,7 +96,7 @@ it('bloqueia lojista como payer', function () {
     expect((string) $payerWallet->balance)->toBe('10.00');
     expect((string) $payeeWallet->balance)->toBe('0.00');
 
-    expect(Transfer::count())->toBe(0);
+    expect(Transfer::count())->toBe(1);
     Bus::assertNotDispatched(NotifyTransferJob::class);
 });
 

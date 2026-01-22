@@ -23,10 +23,6 @@ class TransferService
         $pagador = User::findOrFail($data['payer']);
         $recebedor = User::findOrFail($data['payee']);
 
-        if ($pagador->type == UserTypeEnum::MERCHANT) {
-            throw new TransferNotAuthorized('Logista nao pode enviar dinheiro', 422);
-        }
-
         if ($pagador->type === UserTypeEnum::MERCHANT) {
             Transfer::create([
                 'value' => $valor,
@@ -44,7 +40,7 @@ class TransferService
 
                 sort($ids);
 
-                $carteiras = Wallet::whereIn('user_id', $ids)->orderBy('user_id')->lockForUpdate()->get()->keyBy('user_id');
+                $carteiras = Wallet::whereIn('user_id', $ids)->lockForUpdate()->get()->keyBy('user_id');
 
                 $carteiraPagador = $carteiras->get($pagador->id);
                 $carteiraRecebedor = $carteiras->get($recebedor->id);
